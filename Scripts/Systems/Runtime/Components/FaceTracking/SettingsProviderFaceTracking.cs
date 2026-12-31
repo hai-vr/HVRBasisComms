@@ -4,6 +4,7 @@ using System.Linq;
 using Basis;
 using Basis.BasisUI;
 using Basis.Scripts.BasisSdk.Players;
+using HVR.Basis.Comms.OSC;
 using HVR.Vixxy;
 using UnityEngine;
 
@@ -22,6 +23,7 @@ namespace HVR.Basis.Comms
         {
             SettingsProvider.FaceTrackingDebugBuilder = BuildFaceTrackingSection;
             SettingsProvider.EyeTrackingDebugBuilder = BuildEyeTrackingSection;
+            SettingsProvider.EyeFaceNoticeBuilder = BuildChuggingNotice;
             SettingsProvider.ResetEyeTracking = () => LocalRelay()?.ResetEyeTracking();
             SettingsProvider.ResetFaceTracking = () => LocalRelay()?.ResetFaceTracking();
         }
@@ -48,6 +50,74 @@ namespace HVR.Basis.Comms
             void Refresh() => RefreshFaceState(fieldFTActive, fieldOSC, fieldBlendshapeActive, fieldActuatedAddresses);
             refreshButton.OnClicked += Refresh;
             Refresh();
+        }
+
+        // The strings are looked up first, so that translations can be added to the language files; these are the English defaults.
+        private static string TextOrDefault(string key, string fallback) => BasisLocalization.TryGet(key, out string value) ? value : fallback;
+
+        private const string SmoothTitle = "Smooth face tracking";
+        private static readonly string[] SmoothLabels =
+        {
+            "Always", "When below 90% of framerate", "When below 85 updates per second", "Never",
+        };
+        private const string ThrottleTitle = "Face tracking software may be throttled by Windows 11";
+        private const string ThrottleText =
+            "Face tracking arrived at only {0} updates per second for more than a minute. "
+            + "The face tracking software performance may be negatively throttled by Windows 11. "
+            + "Search online for: VRCFaceTracking PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION";
+
+        /// Tracker Settings, "Eye and face tracking" section, at the top: the "Smooth face tracking" choice, the updates per second that arrive now,
+        /// and a caution card below them when VRCFaceTracking seems throttled by Windows 11.
+        static void BuildChuggingNotice(RectTransform parent)
+        {
+            var keys = new List<string>(BasisFaceSmoothingModes.Keys);
+            var labels = new List<string>();
+            for (int i = 0; i < keys.Count; i++) labels.Add(TextOrDefault("settings.eyeTracking.smoothing." + keys[i], SmoothLabels[i]));
+
+            PanelDropdown dropdown = PanelDropdown.CreateNewEntry(parent);
+            dropdown.Descriptor.SetTitle(TextOrDefault("settings.eyeTracking.smoothing", SmoothTitle));
+            dropdown.AssignEntries(keys, labels);
+            dropdown.SetValueWithoutNotify(BasisFaceSmoothingModes.ToKey(BasisFaceSmoothingSettings.Current));
+            dropdown.OnValueChanged += key => BasisFaceSmoothingSettings.Mode.SetValue(BasisFaceSmoothingModes.ToKey(BasisFaceSmoothingModes.FromKey(key)));
+
+            PanelElementDescriptor rate = CreateInfoField(parent, TextOrDefault("settings.eyeTracking.smoothing.rate", "Updates per second now"), "...");
+
+            PanelElementDescriptor warning = PanelElementDescriptor.CreateNew(PanelElementDescriptor.ElementStyles.Group, parent);
+            warning.DisableRichText();
+            BasisPanelTint.Handle tint = BasisPanelTint.Capture(warning);
+            warning.SetTitle(TextOrDefault("settings.eyeTracking.throttle.title", ThrottleTitle));
+            BasisPanelTint.Apply(tint, BasisPanelSeverity.Caution, false);
+            warning.gameObject.SetActive(false);
+
+            void Refresh()
+            {
+                var text = new System.Text.StringBuilder();
+                int n = OSCAcquisitionServer.SenderCount;
+                for (int i = 0; i < n; i++)
+                {
+                    float r = OSCAcquisitionServer.SenderRates[i];
+                    if (text.Length > 0) text.Append("; ");
+                    text.Append(r > 0f ? r.ToString("0") : "?");
+                    if (OSCAcquisitionServer.SenderSmoothed[i]) text.Append(" (smoothed)");
+                    if (OSCAcquisitionServer.SenderQuiet[i]) text.Append(" (nothing changes at the moment)");
+                }
+                if (n > 1) text.Insert(0, n + " programs: ");
+                rate.SetDescription(n == 0 ? TextOrDefault("settings.eyeTracking.smoothing.none", "Nothing is arriving") : text.ToString());
+
+                float throttled = OSCAcquisitionServer.SlowRateWarning;
+                bool show = throttled > 0f;
+                if (show) warning.SetDescription(string.Format(TextOrDefault("settings.eyeTracking.throttle.description", ThrottleText), throttled.ToString("0")));
+                if (warning.gameObject.activeSelf != show)
+                {
+                    warning.gameObject.SetActive(show);
+                    PanelElementDescriptor.RebuildLayoutChain(parent, null);
+                }
+            }
+
+            Refresh();
+            Action onChanged = Refresh;
+            OSCAcquisitionServer.OnSmoothingStatusChanged += onChanged;
+            warning.OnInstanceReleased += () => OSCAcquisitionServer.OnSmoothingStatusChanged -= onChanged;
         }
 
         static void BuildEyeTrackingSection(RectTransform parent)
