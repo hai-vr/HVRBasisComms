@@ -1,6 +1,26 @@
 Changelog
 =====
 
+## 1.1.0 - 2026-12-31
+
+*Authored by Haï~*
+
+This version needs a version of Basis which has the "Smooth Face Tracking" setting.
+
+New additions:
+- Face tracking which is updated too slowly is now smoothed, for the wearer and for the other players.
+  - The gaze, the eyelids, the brows, and the mouth are measured separately. Only those which change too slowly are smoothed.
+  - This can be changed in Tracker Settings, which now also shows how many updates and changes arrive per second.
+- Eye tracking and face tracking can now be reset in Tracker Settings.
+- A notification is shown when VRCFaceTracking seems slowed down by Windows 11, or when it keeps sending the same mouth and eyelids.
+
+Modifications in existing HVR.Basis systems:
+- Eye tracking and face tracking no longer turn off when nothing is received for a moment. They stay on until they are reset, or until switching between Desktop and VR.
+
+Fixes:
+- Fix closing the eyes was turning off eye tracking and face tracking.
+- Fix eye tracking was staying on after taking off the headset, when the face tracking software keeps sending the last gaze.
+
 ## 1.0.4 - 2026-12-31
 
 Fixes:
