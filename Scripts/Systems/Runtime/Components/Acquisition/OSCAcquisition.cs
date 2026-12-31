@@ -75,7 +75,7 @@ namespace HVR.Basis.Comms
         {
             if (!isActiveAndEnabled) return;
 
-            _activityRelay?.NotifySourceSample(address);
+            _activityRelay?.NotifySourceSample(address, value);
             acquisitionService?.Submit(address, value);
         }
     }

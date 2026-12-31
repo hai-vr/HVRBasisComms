@@ -37,8 +37,52 @@ namespace HVR.Basis.Comms.Tests
             var sut = new BasisEyeLidPlausibility();
             float now = 0f;
             Run(sut, ref now, 20f, RealTracker);
-            Run(sut, ref now, 1.5f, _ => 0f);
+            Run(sut, ref now, 600f, _ => 0f);
             Assert.That(sut.Valid, Is.True);
+        }
+
+        [Test]
+        public void Regression_closing_both_lids_for_a_few_seconds_must_not_drop_the_tracker_for_ten_seconds()
+        {
+            // Reported: a working tracker, both lids closed hard for a moment: eyes suddenly opened and tracking
+            // stopped for about 10 seconds until a lid reopened.
+            var sut = new BasisEyeLidPlausibility();
+            float now = 0f;
+            Run(sut, ref now, 12f, RealTracker);
+            float closedEnd = now + 6f;
+            while (now < closedEnd)
+            {
+                Run(sut, ref now, Step, _ => 0.02f);
+                Assert.That(sut.Valid, Is.True, "tracker dropped while the eyes were closed, at +" + (now - (closedEnd - 6f)));
+            }
+            Run(sut, ref now, 0.1f, _ => 0.75f);
+            Assert.That(sut.Valid, Is.True);
+        }
+
+        [Test]
+        public void It_should_stay_valid_when_the_eyes_stay_closed_and_nothing_is_sent()
+        {
+            var sut = new BasisEyeLidPlausibility();
+            float now = 0f;
+            Run(sut, ref now, 20f, RealTracker);
+            Run(sut, ref now, 0.5f, _ => 0f);
+            now += 120f;
+            Assert.That(sut.Tick(now, Step), Is.True);
+        }
+
+        [Test]
+        public void It_should_not_flicker_when_the_eyes_close_briefly_then_reopen()
+        {
+            var sut = new BasisEyeLidPlausibility();
+            float now = 0f;
+            Run(sut, ref now, 20f, RealTracker);
+            for (int i = 0; i < 5; i++)
+            {
+                Run(sut, ref now, 30f, _ => 0f);
+                Assert.That(sut.Valid, Is.True);
+                Run(sut, ref now, 1f, _ => 0.75f);
+                Assert.That(sut.Valid, Is.True);
+            }
         }
 
         [Test]
@@ -71,24 +115,36 @@ namespace HVR.Basis.Comms.Tests
             var sut = new BasisEyeLidPlausibility();
             for (float now = 0f; now < 30f; now += Step)
             {
-                sut.FaceSample(now);
                 sut.Tick(now, Step);
             }
             Assert.That(sut.Valid, Is.False);
         }
 
         [Test]
-        public void It_should_start_over_after_the_source_goes_silent()
+        public void It_should_start_over_after_a_reset()
         {
             var sut = new BasisEyeLidPlausibility();
             float now = 0f;
             Run(sut, ref now, 10f, RealTracker);
             Assert.That(sut.Valid, Is.True);
-            now += BasisEyeLidPlausibility.SourceSilenceSeconds + 0.1f;
+            sut.Reset();
             sut.Tick(now, Step);
             Assert.That(sut.Valid, Is.False);
             Run(sut, ref now, 30f, _ => 0f);
             Assert.That(sut.Valid, Is.False);
+        }
+
+        [Test]
+        public void Regression_a_lid_that_freezes_half_closed_in_silence_must_not_drop_the_tracker()
+        {
+            // SRanipal stops updating the lids when it loses the eye: the last value can be anywhere on the way down.
+            var sut = new BasisEyeLidPlausibility();
+            float now = 0f;
+            Run(sut, ref now, 12f, RealTracker);
+            Run(sut, ref now, Step, _ => 0.45f);
+            for (int i = 0; i < 600; i++) { now += Step; Assert.That(sut.Tick(now, Step), Is.True); }
+            Run(sut, ref now, Step, _ => 0.75f);
+            Assert.That(sut.Valid, Is.True, "the eyes open again at once");
         }
     }
 }

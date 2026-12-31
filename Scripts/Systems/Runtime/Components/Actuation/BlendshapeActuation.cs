@@ -108,6 +108,8 @@ namespace HVR.Basis.Comms
             {
                 _activityRelay.OnTrackingActivityChanged -= OnTrackingActivityUpdated;
                 _activityRelay.OnTrackingActivityChanged += OnTrackingActivityUpdated;
+                _activityRelay.OnReset -= OnTrackingReset;
+                _activityRelay.OnReset += OnTrackingReset;
             }
             _trackingActive = _activityRelay != null && _activityRelay.IsTrackingActive;
 
@@ -366,6 +368,7 @@ namespace HVR.Basis.Comms
             if (_activityRelay != null)
             {
                 _activityRelay.OnTrackingActivityChanged -= OnTrackingActivityUpdated;
+                _activityRelay.OnReset -= OnTrackingReset;
             }
 
             if (_computedActuators != null)
@@ -402,6 +405,20 @@ namespace HVR.Basis.Comms
             if (_isWearer)
             {
                 SubmitNeutralValuesToNetwork();
+            }
+        }
+
+        /// The eyes were reset and the face is still tracked, or the other way around: only what was reset goes back to neutral.
+        private void OnTrackingReset(bool eyes)
+        {
+            if (!_isWearer || !_trackingActive) return;
+
+            var kept = _latestAbsoluteByAddress.Where(pair => _activityRelay.IsEyeAddress(pair.Key) != eyes).ToList();
+            OnTrackingActivityUpdated(false);
+            OnTrackingActivityUpdated(true);
+            foreach (var pair in kept)
+            {
+                comms.VariableStore.SubmitOrDefineDefaultValue(pair.Key, pair.Value);
             }
         }
 
