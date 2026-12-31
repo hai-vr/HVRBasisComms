@@ -236,6 +236,7 @@ namespace HVR.Basis.Comms
             bool wasOn = _latch.Eyes;
             _latch.ResetEyes();
             AfterReset(true, wasOn);
+            OSCAcquisitionServer.SendEverythingAgain();
         }
 
         /// Switches face tracking OFF, until face tracking data is received again.
@@ -246,6 +247,7 @@ namespace HVR.Basis.Comms
             _latch.ResetFace();
             if (wasOn) comms.VariableStore.Submit(ExpressionActivityAddressId, 0f);
             AfterReset(false, wasOn);
+            OSCAcquisitionServer.SendEverythingAgain();
         }
 
         private void AfterReset(bool eyes, bool wasOn)

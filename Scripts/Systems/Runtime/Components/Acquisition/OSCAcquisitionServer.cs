@@ -50,6 +50,11 @@ namespace HVR.Basis.Comms
             if (_sceneInstance != null) _sceneInstance._eyeLids.Reset();
             OscEyeLidsValid = false;
         }
+        /// What was tracked was thrown away: the next native face data gives all its values again, also those that did not change.
+        internal static void SendEverythingAgain()
+        {
+            if (_sceneInstance != null) _sceneInstance._nativeFace?.Reset();
+        }
         private readonly BasisOscUnchugger _unchug = new BasisOscUnchugger();
         private readonly List<SimpleOSC.OSCMessage> _unchugKept = new List<SimpleOSC.OSCMessage>();
         private readonly Dictionary<int, SimpleOSC.OSCMessage> _unchugTemplates = new Dictionary<int, SimpleOSC.OSCMessage>();
@@ -444,6 +449,7 @@ namespace HVR.Basis.Comms
         public void SendWakeUpMessage(string wakeUp)
         {
             _lastWakeUp = wakeUp;
+            _nativeFace?.Reset(); // A new avatar has not seen any value yet.
 
             if (_client == null) return;
 
