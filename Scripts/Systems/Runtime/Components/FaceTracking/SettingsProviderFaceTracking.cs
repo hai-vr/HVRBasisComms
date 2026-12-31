@@ -4,6 +4,7 @@ using System.Linq;
 using Basis;
 using Basis.BasisUI;
 using Basis.Scripts.BasisSdk.Players;
+using Basis.Scripts.Device_Management.EyeTracking;
 using HVR.Vixxy;
 using UnityEngine;
 
@@ -22,6 +23,24 @@ namespace HVR.Basis.Comms
         {
             SettingsProvider.FaceTrackingDebugBuilder = BuildFaceTrackingSection;
             SettingsProvider.EyeTrackingDebugBuilder = BuildEyeTrackingSection;
+            BasisFaceTrackingInput.OnReset -= OnReset;
+            BasisFaceTrackingInput.OnReset += OnReset;
+        }
+
+        private static void OnReset(bool eyes)
+        {
+            FaceTrackingActivityRelay relay = LocalRelay();
+            if (relay == null) return;
+            if (eyes) relay.ResetEyeTracking();
+            else relay.ResetFaceTracking();
+        }
+
+        private static FaceTrackingActivityRelay LocalRelay()
+        {
+            BasisLocalPlayer player = BasisLocalPlayer.Instance;
+            var avatar = player != null ? player.BasisAvatar : null;
+            var relay = avatar != null ? avatar.GetComponentInChildren<FaceTrackingActivityRelay>(true) : null;
+            return relay != null ? relay : null;
         }
 
         static void BuildFaceTrackingSection(RectTransform parent)

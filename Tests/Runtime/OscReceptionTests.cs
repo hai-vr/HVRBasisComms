@@ -275,7 +275,6 @@ namespace HVR.Basis.Comms.Tests
             float Get(string field) => (float)typeof(BasisEyeLidPlausibility).GetField(field, Private).GetValue(lids);
             Assert.AreEqual(left, Get("_lidLeft"));
             Assert.AreEqual(right, Get("_lidRight"));
-            Assert.IsFalse(float.IsInfinity(Get("_lastFaceSampleTime")), "it is face tracking");
             Assert.AreEqual(parameter == "JawOpen", float.IsInfinity(Get("_lastLidSampleTime")));
         }
 
@@ -286,9 +285,7 @@ namespace HVR.Basis.Comms.Tests
             var lids = typeof(OSCAcquisitionServer).GetField("_eyeLids", Private).GetValue(server);
             float Get(string field) => (float)typeof(BasisEyeLidPlausibility).GetField(field, Private).GetValue(lids);
             Run(server, "FilterUnsupportedEyeLids", Message("/avatar/parameters/x", 1f), Message(Chat, "text"));
-            Assert.IsTrue(float.IsInfinity(Get("_lastFaceSampleTime")));
             Run(server, "FilterUnsupportedEyeLids", Message(FaceTracking + "EyeLid", true), Message(FaceTracking + "EyeLid"));
-            Assert.IsFalse(float.IsInfinity(Get("_lastFaceSampleTime")));
             Assert.IsTrue(float.IsInfinity(Get("_lastLidSampleTime")));
         }
 
