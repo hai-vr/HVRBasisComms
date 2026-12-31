@@ -44,6 +44,12 @@ namespace HVR.Basis.Comms
         private float _lastNativeFaceTime = float.NegativeInfinity;
         private readonly BasisEyeLidPlausibility _eyeLids = new BasisEyeLidPlausibility();
         public static bool OscEyeLidsValid;
+        /// Eye tracking was reset: the lids have to prove again that they come from a real eye tracker.
+        internal static void ForgetEyeLids()
+        {
+            if (_sceneInstance != null) _sceneInstance._eyeLids.Reset();
+            OscEyeLidsValid = false;
+        }
         [NoAutoStaticsCleanup] private static readonly Predicate<SimpleOSC.OSCMessage> IsEyeLidParameter = m => InfoOf(m).IsEyeLid;
         private const float NativeFacePrioritySeconds = 1f;
         [NoAutoStaticsCleanup] private static readonly Predicate<SimpleOSC.OSCMessage> IsFaceTrackingParameter =
@@ -196,20 +202,11 @@ namespace HVR.Basis.Comms
             {
                 SimpleOSC.OSCMessage message = messages[i];
                 OscPathInfo info = InfoOf(message);
-                if (!info.IsFaceTracking) continue;
-                if (!info.IsEyeLid)
-                {
-                    _eyeLids.FaceSample(now);
-                    continue;
-                }
+                if (!info.IsFaceTracking || !info.IsEyeLid) continue;
                 hasLid = true;
                 if (message.TryGetFirstFloat(out float lid))
                 {
                     _eyeLids.LidSample(now, info.IsLeftEyeLid, info.IsRightEyeLid, lid);
-                }
-                else
-                {
-                    _eyeLids.FaceSample(now);
                 }
             }
 

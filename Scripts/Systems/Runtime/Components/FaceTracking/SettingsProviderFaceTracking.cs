@@ -22,6 +22,16 @@ namespace HVR.Basis.Comms
         {
             SettingsProvider.FaceTrackingDebugBuilder = BuildFaceTrackingSection;
             SettingsProvider.EyeTrackingDebugBuilder = BuildEyeTrackingSection;
+            SettingsProvider.ResetEyeTracking = () => LocalRelay()?.ResetEyeTracking();
+            SettingsProvider.ResetFaceTracking = () => LocalRelay()?.ResetFaceTracking();
+        }
+
+        private static FaceTrackingActivityRelay LocalRelay()
+        {
+            BasisLocalPlayer player = BasisLocalPlayer.Instance;
+            var avatar = player != null ? player.BasisAvatar : null;
+            var relay = avatar != null ? avatar.GetComponentInChildren<FaceTrackingActivityRelay>(true) : null;
+            return relay != null ? relay : null;
         }
 
         static void BuildFaceTrackingSection(RectTransform parent)

@@ -1,5 +1,7 @@
 using Unity.Scripting.LifecycleManagement;
 using System;
+using HVR.Basis.Comms.OSC;
+using Basis.Scripts.Device_Management;
 using System.Collections.Generic;
 using System.Linq;
 using Basis.Scripts.BasisSdk;
@@ -87,15 +89,15 @@ namespace HVR.Basis.Comms
         }
     }
 
+    /// Says whether eye tracking and face tracking drive this avatar. For the wearer, data that is received switches them ON, and only a reset
+    /// switches them OFF (a button in the settings, or a change between Desktop and VR): there is no timeout. The others get it from the network.
     [AddComponentMenu("HVR.Basis/Comms/Internal/Face Tracking Activity Relay")]
     public class FaceTrackingActivityRelay : MonoBehaviour, IHVRInitializable
     {
         public const string ActivityAddress = "HVR/Internal/FaceTrackingActive";
         public static readonly int ActivityAddressId = HVRAddress.AddressToId(ActivityAddress);
-        public const float InactivityTimeoutSeconds = 0.5f;
         public const string ExpressionActivityAddress = "HVR/Internal/ExpressionTrackingActive";
         public static readonly int ExpressionActivityAddressId = HVRAddress.AddressToId(ExpressionActivityAddress);
-        [NoAutoStaticsCleanup] private static readonly HashSet<string> EyeOnlyAddresses = new() { "FT/v2/EyeLeftX", "FT/v2/EyeRightX", "FT/v2/EyeY", "FT/v2/EyeLidLeft", "FT/v2/EyeLidRight", "FT/v2/EyeLid" };
 
         [HideInInspector] [SerializeField] private BasisAvatar avatar;
         [HideInInspector] [SerializeField] private AcquisitionService acquisition;
@@ -103,11 +105,10 @@ namespace HVR.Basis.Comms
         private bool _isWearer;
         private bool _isTrackingActive;
         private bool _isExpressionTrackingActive;
-        private float _lastActivityTime = float.NegativeInfinity;
-        private float _lastExpressionTime = float.NegativeInfinity;
+        private readonly BasisTrackingLatch _latch = new BasisTrackingLatch();
         private HVRAvatarComms comms;
         private readonly Dictionary<int, bool> _isFaceTrackingAddress = new();
-        private readonly Dictionary<int, bool> _isExpressionAddress = new();
+        private readonly Dictionary<int, bool> _isEyeAddress = new();
         private bool _isInitialized;
         private bool _isRegistered;
 
@@ -117,9 +118,12 @@ namespace HVR.Basis.Comms
         // remote players' activity state changes to fan-fire into local subscribers.
         public event Action<bool> OnTrackingActivityChanged;
         public event Action<bool> OnExpressionActivityChanged;
+        /// Only for the wearer. Eye tracking (true) or face tracking (false) was switched OFF.
+        public event Action<bool> OnReset;
 
         public bool IsTrackingActive => _isTrackingActive;
         public bool IsExpressionTrackingActive => _isExpressionTrackingActive;
+        public bool IsEyeTrackingActive => _latch.Eyes;
         public bool ExpressionActivityReported { get; private set; }
 
         public static FaceTrackingActivityRelay GetOrCreate(BasisAvatar avatar)
@@ -170,7 +174,7 @@ namespace HVR.Basis.Comms
         {
             _isInitialized = true;
             _isWearer = isWearer;
-            RefreshDriverRegistration();
+            RefreshModeSubscription();
 
             comms.VariableStore.RegisterAddresses(new[] { ActivityAddressId, ExpressionActivityAddressId }, OnAddressUpdated);
             if (isWearer)
@@ -183,7 +187,7 @@ namespace HVR.Basis.Comms
         public void OnHVRReadyBothAvatarAndNetwork(bool isWearer)
         {
             _isWearer = isWearer;
-            RefreshDriverRegistration();
+            RefreshModeSubscription();
             comms.RequireVariable(new HVRVariable
             {
                 addressId = ActivityAddressId,
@@ -204,37 +208,55 @@ namespace HVR.Basis.Comms
             });
         }
 
-        private void OnEnable() => RefreshDriverRegistration();
-        private void OnDisable() => RefreshDriverRegistration();
+        private void OnEnable() => RefreshModeSubscription();
+        private void OnDisable() => RefreshModeSubscription();
 
-        private void RefreshDriverRegistration()
+        private void RefreshModeSubscription()
         {
             bool shouldRegister = _isWearer && isActiveAndEnabled;
             if (shouldRegister == _isRegistered) return;
 
             _isRegistered = shouldRegister;
-            if (shouldRegister) HVRCommsUpdateDriver.Register(this);
-            else HVRCommsUpdateDriver.Unregister(this);
+            if (shouldRegister) BasisDeviceManagement.OnBootModeChanged += OnBootModeChanged;
+            else BasisDeviceManagement.OnBootModeChanged -= OnBootModeChanged;
         }
 
-        internal void SimulateTick()
+        /// Desktop, SteamVR, OpenXR...: other devices may track now, so what was tracked says nothing any more.
+        private void OnBootModeChanged(string mode)
         {
-            if (!_isInitialized || !_isWearer)
-            {
-                return;
-            }
-
-            if (_isExpressionTrackingActive && Time.unscaledTime - _lastExpressionTime > InactivityTimeoutSeconds)
-            {
-                comms.VariableStore.Submit(ExpressionActivityAddressId, 0f);
-            }
-            if (_isTrackingActive && Time.unscaledTime - _lastActivityTime > InactivityTimeoutSeconds)
-            {
-                comms.VariableStore.Submit(ActivityAddressId, 0f);
-            }
+            ResetEyeTracking();
+            ResetFaceTracking();
         }
 
-        public void NotifySourceSample(int addressId)
+        /// Switches eye tracking OFF, until eye tracking data is received again.
+        public void ResetEyeTracking()
+        {
+            if (!_isInitialized || !_isWearer) return;
+            OSCAcquisitionServer.ForgetEyeLids();
+            bool wasOn = _latch.Eyes;
+            _latch.ResetEyes();
+            AfterReset(true, wasOn);
+        }
+
+        /// Switches face tracking OFF, until face tracking data is received again.
+        public void ResetFaceTracking()
+        {
+            if (!_isInitialized || !_isWearer) return;
+            bool wasOn = _latch.Face;
+            _latch.ResetFace();
+            if (wasOn) comms.VariableStore.Submit(ExpressionActivityAddressId, 0f);
+            AfterReset(false, wasOn);
+        }
+
+        private void AfterReset(bool eyes, bool wasOn)
+        {
+            if (!wasOn) return;
+            BasisDebug.Log($"{(eyes ? "Eye" : "Face")} tracking was reset: OFF until data is received.", BasisDebug.LogTag.Avatar);
+            if (!_latch.Eyes && !_latch.Face) comms.VariableStore.Submit(ActivityAddressId, 0f);
+            OnReset?.Invoke(eyes);
+        }
+
+        public void NotifySourceSample(int addressId, float value = 1f)
         {
             if (global::Basis.Scripts.Networking.NetworkedAvatar.BasisAdditionalDataDebugCapture.Capture)
             {
@@ -258,24 +280,26 @@ namespace HVR.Basis.Comms
                 if (!startsWithFaceTracking) return;
             }
 
-            _lastActivityTime = Time.unscaledTime;
-            if (!_isTrackingActive)
+            bool isEye = IsEyeAddress(addressId);
+            if (_latch.Receive(isEye, value))
+            {
+                BasisDebug.Log($"{(isEye ? "Eye" : "Face")} tracking is ON: data was received.", BasisDebug.LogTag.Avatar);
+                if (!isEye) comms.VariableStore.Submit(ExpressionActivityAddressId, 1f);
+            }
+            if (!_isTrackingActive && (_latch.Eyes || _latch.Face))
             {
                 comms.VariableStore.Submit(ActivityAddressId, 1f);
             }
+        }
 
-            if (!_isExpressionAddress.TryGetValue(addressId, out var isExpressionAddress))
+        internal bool IsEyeAddress(int addressId)
+        {
+            if (!_isEyeAddress.TryGetValue(addressId, out bool isEye))
             {
-                isExpressionAddress = !EyeOnlyAddresses.Contains(HVRAddress.ResolveKnownAddressFromId(addressId));
-                _isExpressionAddress[addressId] = isExpressionAddress;
+                isEye = BasisTrackingLatch.IsEyeAddress(HVRAddress.ResolveKnownAddressFromId(addressId) ?? string.Empty);
+                _isEyeAddress[addressId] = isEye;
             }
-            if (!isExpressionAddress) return;
-
-            _lastExpressionTime = Time.unscaledTime;
-            if (!_isExpressionTrackingActive)
-            {
-                comms.VariableStore.Submit(ExpressionActivityAddressId, 1f);
-            }
+            return isEye;
         }
 
         private void OnAddressUpdated(int addressId, float value)
