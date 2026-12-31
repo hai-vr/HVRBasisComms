@@ -18,7 +18,6 @@ namespace HVR.Basis.Comms
     {
         private static readonly TickList<Action> Measures = new();
         private static readonly TickList<HVRVixxyOrchestrator> Orchestrators = new();
-        private static readonly TickList<FaceTrackingActivityRelay> ActivityRelays = new();
         private static readonly TickList<HVRVariableNetworking> VariableNetworkers = new();
         private static readonly TickList<EyeTrackingBoneActuation> EyeActuations = new();
 
@@ -27,7 +26,6 @@ namespace HVR.Basis.Comms
         private static readonly ProfilerMarker LayeredControlMarker = new ProfilerMarker("HVRComms.BasisLayeredControl");
         private static readonly ProfilerMarker ComponentConditionMarker = new ProfilerMarker("HVRComms.ComponentCondition");
         private static readonly ProfilerMarker MeshRegionsMarker = new ProfilerMarker("HVRComms.MeshRegions");
-        private static readonly ProfilerMarker ActivityMarker = new ProfilerMarker("HVRComms.FaceTrackingActivity");
         private static readonly ProfilerMarker VariableNetworkingMarker = new ProfilerMarker("HVRComms.VariableNetworking");
         private static readonly ProfilerMarker EyeActuationMarker = new ProfilerMarker("HVRComms.EyeTrackingBoneActuation");
 
@@ -40,9 +38,6 @@ namespace HVR.Basis.Comms
 
         internal static void Register(EyeTrackingBoneActuation instance) => EyeActuations.Add(instance);
         internal static void Unregister(EyeTrackingBoneActuation instance) => EyeActuations.Remove(instance);
-
-        internal static void Register(FaceTrackingActivityRelay instance) => ActivityRelays.Add(instance);
-        internal static void Unregister(FaceTrackingActivityRelay instance) => ActivityRelays.Remove(instance);
 
         internal static void Register(HVRVariableNetworking instance) => VariableNetworkers.Add(instance);
         internal static void Unregister(HVRVariableNetworking instance) => VariableNetworkers.Remove(instance);
@@ -72,7 +67,6 @@ namespace HVR.Basis.Comms
             SimulateLayeredControls();
             SimulateComponentConditions();
             SimulateMeshRegions();
-            SimulateActivityRelays();
             HVRVixxyPersistentStore.Tick();
         }
 
@@ -175,22 +169,6 @@ namespace HVR.Basis.Comms
             using (MeshRegionsMarker.Auto())
             {
                 BasisMeshRegionSystem.SimulateAll();
-            }
-        }
-
-        public static void SimulateActivityRelays()
-        {
-            using (ActivityMarker.Auto())
-            {
-                var items = ActivityRelays.Snapshot(out var count);
-                for (var i = 0; i < count; i++)
-                {
-                    try { items[i].SimulateTick(); }
-                    catch (Exception ex)
-                    {
-                        if (ActivityRelays.IsFirstFailure(items[i])) BasisDebug.LogError($"FaceTrackingActivityRelay update failed: {ex}", BasisDebug.LogTag.Avatar);
-                    }
-                }
             }
         }
 

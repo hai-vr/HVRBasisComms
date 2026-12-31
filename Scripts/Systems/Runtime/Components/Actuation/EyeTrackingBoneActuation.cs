@@ -133,6 +133,8 @@ namespace HVR.Basis.Comms
                 _activityRelay.OnTrackingActivityChanged += OnTrackingActivityUpdated;
                 _activityRelay.OnExpressionActivityChanged -= OnExpressionActivityUpdated;
                 _activityRelay.OnExpressionActivityChanged += OnExpressionActivityUpdated;
+                _activityRelay.OnReset -= OnTrackingReset;
+                _activityRelay.OnReset += OnTrackingReset;
             }
 
             comms.VariableStore.RegisterAddresses(_sourceEyeAddresses, OnAddressUpdated);
@@ -216,6 +218,7 @@ namespace HVR.Basis.Comms
             {
                 _activityRelay.OnTrackingActivityChanged -= OnTrackingActivityUpdated;
                 _activityRelay.OnExpressionActivityChanged -= OnExpressionActivityUpdated;
+                _activityRelay.OnReset -= OnTrackingReset;
             }
 
             if (comms != null)
@@ -507,10 +510,19 @@ namespace HVR.Basis.Comms
             {
                 _eyeTrackingActive = false;
                 _provider.SetActive(false);
-                our.comms.VariableStore.Submit(our._eyeTrackingActiveAddress, 0f);
-                our.comms.VariableStore.Submit(our._eyeLeftXAddress, 0f);
-                our.comms.VariableStore.Submit(our._eyeRightXAddress, 0f);
-                our.comms.VariableStore.Submit(our._eyeYAddress, 0f);
+                // Without this, our own listener would see a gaze that is only partly back to 0, and switch eye tracking on again.
+                _suppressStoreEcho = true;
+                try
+                {
+                    our.comms.VariableStore.Submit(our._eyeTrackingActiveAddress, 0f);
+                    our.comms.VariableStore.Submit(our._eyeLeftXAddress, 0f);
+                    our.comms.VariableStore.Submit(our._eyeRightXAddress, 0f);
+                    our.comms.VariableStore.Submit(our._eyeYAddress, 0f);
+                }
+                finally
+                {
+                    _suppressStoreEcho = false;
+                }
             }
         }
 
@@ -646,6 +658,11 @@ namespace HVR.Basis.Comms
         private void OnTrackingActivityUpdated(bool isTrackingActive)
         {
             _eyeTracking?.OnTrackingActivityUpdated(isTrackingActive);
+        }
+
+        private void OnTrackingReset(bool eyes)
+        {
+            if (eyes) _eyeTracking?.OnTrackingActivityUpdated(false);
         }
 
         private void OnExpressionActivityUpdated(bool isExpressionActive)

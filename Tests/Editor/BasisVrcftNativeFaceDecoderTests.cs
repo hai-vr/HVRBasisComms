@@ -65,6 +65,17 @@ namespace HVR.Basis.Comms.Tests
         }
 
         [Test]
+        public void It_should_emit_everything_again_after_a_reset()
+        {
+            var decoder = new BasisVrcftNativeFaceDecoder(OsushiUtil.FaceTrackingParameterNames);
+            var blob = Encode(0.1f, 0, 0.1f, 0, 1, 1, _ => 0.5f);
+            int all = Decode(decoder, blob).Count;
+            Assert.That(Decode(decoder, blob).Count, Is.EqualTo(0));
+            decoder.Reset();
+            Assert.That(Decode(decoder, blob).Count, Is.EqualTo(all));
+        }
+
+        [Test]
         public void It_should_only_emit_changed_values()
         {
             var decoder = new BasisVrcftNativeFaceDecoder(OsushiUtil.FaceTrackingParameterNames);
